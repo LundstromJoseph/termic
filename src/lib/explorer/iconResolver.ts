@@ -64,36 +64,38 @@ function extOf(name: string): string {
   return lower.slice(dot + 1);
 }
 
-export function fileIconUrl(name: string): string {
+function fileIconName(name: string): string {
   const lower = name.toLowerCase();
 
   const byName = catFileNames[lower];
-  if (byName) {
-    const url = buildDataUrl(byName);
-    if (url) return url;
-  }
+  if (byName && buildDataUrl(byName)) return byName;
 
   let ext = extOf(lower);
   while (ext) {
     const iconName = catFileExtensions[ext];
-    if (iconName) {
-      const url = buildDataUrl(iconName);
-      if (url) return url;
-    }
+    if (iconName && buildDataUrl(iconName)) return iconName;
     const langId = EXT_TO_LANGUAGE_ID[ext];
     if (langId) {
       const iconByLang = catLanguageIds[langId];
-      if (iconByLang) {
-        const url = buildDataUrl(iconByLang);
-        if (url) return url;
-      }
+      if (iconByLang && buildDataUrl(iconByLang)) return iconByLang;
     }
     const nextDot = ext.indexOf(".");
     if (nextDot === -1) break;
     ext = ext.slice(nextDot + 1);
   }
 
-  return buildDataUrl(DEFAULT_FILE) ?? "";
+  return DEFAULT_FILE;
+}
+
+export function fileIconUrl(name: string): string {
+  return buildDataUrl(fileIconName(name)) ?? "";
+}
+
+/** True when the file's icon is one of catppuccin's `*-test` icons
+ *  (javascript-test, typescript-test, lua-test, luau-test). The icon is the
+ *  one definition of a test file; no extra patterns, deliberately. */
+export function isTestFile(path: string): boolean {
+  return fileIconName(path.slice(path.lastIndexOf("/") + 1)).endsWith("-test");
 }
 
 export function folderIconUrl(name: string, expanded: boolean): string {

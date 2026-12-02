@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import type { DiffTab, Task, GitFile } from "@/lib/types";
 import { taskFileDiffSides, taskGitStatus, taskGitCompare, type DiffSides } from "@/lib/ipc";
 import { BinaryDiffBody } from "./BinaryDiffBody";
-import { orderedFiles, readView } from "./GitPanel";
+import { orderedFiles, readTestsLast, readView } from "./GitPanel";
 import { Button } from "@/components/ui/Button";
 import { FolderOpen, Columns2, AlignJustify, Eye, CircleAlert, X, Code2, BookOpen } from "lucide-react";
 import { htmlPreviewSrcdoc } from "@/lib/htmlPreview";
@@ -223,7 +223,7 @@ export function DiffPane({ task, tab }: { task: Task; tab: DiffTab }) {
       const rel = tab.path.slice(pfx.length);
       const cmp = await taskGitCompare(task.id, member?.dir_name ?? "", sha, false);
       const seen = useFileViewed.getState().byTask[task.id] ?? {};
-      const ordered = orderedFiles(cmp.files, readView());
+      const ordered = orderedFiles(cmp.files, readView(), readTestsLast());
       const idx = ordered.findIndex(f => f.path === rel);
       if (idx === -1) return;
       const next = ordered.slice(idx + 1).find(f => f.fp !== "" && seen[pfx + f.path] !== f.fp);
@@ -246,7 +246,7 @@ export function DiffPane({ task, tab }: { task: Task; tab: DiffTab }) {
   // focusNext (advance after acting on a file) but skips files already viewed,
   // since "what's next" in a review means the next UNSEEN diff. Un-viewing
   // never navigates. Files are flattened to task-relative paths in the
-  // same alphabetical order the Git panel rows use.
+  // order the Git panel rows use: its view mode and its tests-last setting.
   const markViewedAndAdvance = async () => {
     const wasViewed = viewed;
     useFileViewed.getState().toggle(task.id, tab.path, fp);
@@ -263,6 +263,7 @@ export function DiffPane({ task, tab }: { task: Task; tab: DiffTab }) {
       // (tree puts folders first — a flat path sort would jump around). So
       // resolve this file's repo, then walk that repo's files in that order.
       const viewMode = readView();
+      const testsLast = readTestsLast();
       const hideUntracked = (() => { try { return localStorage.getItem("gitHideUntracked") === "1"; } catch { return false; } })();
       for (const r of status.repos) {
         const pfx = r.dir_name ? `${r.dir_name}/` : "";
@@ -270,8 +271,8 @@ export function DiffPane({ task, tab }: { task: Task; tab: DiffTab }) {
         const rel = pfx ? tab.path.slice(pfx.length) : tab.path;
         const filt = (fs: GitFile[]) => hideUntracked ? fs.filter(f => f.status !== "?") : fs;
         const ordered = [
-          ...orderedFiles(filt(r.unstaged), viewMode).map(f => ({ f, pane: "unstaged" as const })),
-          ...orderedFiles(filt(r.staged), viewMode).map(f => ({ f, pane: "staged" as const })),
+          ...orderedFiles(filt(r.unstaged), viewMode, testsLast).map(f => ({ f, pane: "unstaged" as const })),
+          ...orderedFiles(filt(r.staged), viewMode, testsLast).map(f => ({ f, pane: "staged" as const })),
         ];
         // A partially-staged file appears in BOTH panes — anchor the walk
         // at the occurrence this tab was opened from, not the first one.

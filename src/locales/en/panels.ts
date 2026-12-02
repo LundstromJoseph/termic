@@ -282,6 +282,8 @@ export default {
     viewCombined: "View as Combined List",
     viewList: "View as List",
     hideUntracked: "Hide untracked files",
+    testsLast: "Sort tests last",
+    testsSection: "Tests",
     unstaged: "Unstaged",
     staged: "Staged",
     stageAll: "Stage all",

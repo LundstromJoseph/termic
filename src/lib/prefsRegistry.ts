@@ -206,6 +206,7 @@ export const PREF_KEYS: readonly PrefKey[] = [
   { key: "gitPanelView", scoped: false, class: "local", reason: "last-used tab of the Git panel" },
   { key: "gitViewMode", scoped: false, class: "local", reason: "last-used tree/list toggle" },
   { key: "gitHideUntracked", scoped: false, class: "local", reason: "last-used toggle in the Git panel" },
+  { key: "gitTestsLast", scoped: false, class: "local", reason: "last-used toggle in the Git panel" },
   { key: "gitPushDefault", scoped: false, class: "local", reason: "last-used commit button (commit, or commit and push)" },
   { key: "gitCompareMergeBase", scoped: false, class: "local", reason: "last-used toggle in Compare" },
   { key: "compareThreadsOpen", scoped: false, class: "local", reason: "collapse state" },

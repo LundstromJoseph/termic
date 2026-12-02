@@ -1,8 +1,8 @@
 import { execSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  archiveTask, cliRpc, createWorktreeTask, ensureActiveTask, flushEditorMeasure, openRightTab, requireTermicApi, snap, textOf, waitGone,
+  archiveTask, clickMenuItem, cliRpc, createWorktreeTask, ensureActiveTask, flushEditorMeasure, openRightTab, requireTermicApi, setInputValue, snap, textOf, waitGone,
   waitPtyQuiet,
   waitForAgentReady, waitForAppShell, waitForText, waitVisible,
 } from "../helpers";
@@ -1037,5 +1037,187 @@ describe("agent-presented review", () => {
       const next = await cliRpc({ cmd: "present_new", task: taskId, range: "main..HEAD", title: "After delete", tab: agentTab });
       expect(Number(next.data.review.id.slice(1))).toBe(Number(id!.slice(1)) + 1);
     });
+  });
+});
+
+// "Sort tests last": the review list (Compare's rows) splits test files into
+// a Tests section, and Mark-as-viewed walks the same order. Its own task, so
+// the toggle and view mode it flips cannot leak into the cases above.
+describe("agent-presented review: tests last", () => {
+  let taskId!: string;
+  const stamp = Date.now();
+  const FILTER = 'input[placeholder="Filter"]';
+
+  /** Compare's rows top to bottom: files, tree folders and the Tests header. */
+  const order = () =>
+    browser.execute(() =>
+      [...document.querySelectorAll(
+        '[data-testid="compare-file-row"], [data-testid="compare-dir-row"], [data-testid="git-tests-section"]',
+      )].map((e) => {
+        const id = e.getAttribute("data-testid");
+        return id === "compare-file-row" ? `file:${e.getAttribute("data-path")}`
+          : id === "compare-dir-row" ? `dir:${e.getAttribute("data-dir")}`
+          : `section:${e.getAttribute("data-count")}`;
+      }),
+    ) as Promise<string[]>;
+
+  const waitOrder = (expected: string[], msg: string) =>
+    browser.waitUntil(async () => JSON.stringify(await order()) === JSON.stringify(expected),
+      { timeout: 10_000, timeoutMsg: `${msg}: ${JSON.stringify(expected)}` });
+
+  const viewOption = async (label: string) => {
+    await openMenu('[data-testid="git-view-options"]');
+    await clickMenuItem(label);
+    await waitGone('[role="menu"]');
+  };
+
+  const stored = () => browser.execute(() => localStorage.getItem("gitTestsLast"));
+
+  before(async () => {
+    await waitForAppShell();
+    await requireTermicApi();
+    taskId = await createWorktreeTask("e2e-present-tests", `e2e-present-tests-${stamp}`);
+    await waitForAgentReady(taskId);
+    const { cwd, tab } = await browser.execute((id) => {
+      const s = window.__termic!.useApp.getState();
+      return {
+        cwd: s.tasks.find((t: any) => t.id === id).path as string,
+        tab: (s.tabs[id] ?? [])[0].id as string,
+      };
+    }, taskId);
+    mkdirSync(path.join(cwd, "src", "ui"), { recursive: true });
+    writeFileSync(path.join(cwd, "src", "parser.ts"), "export const parse = 1;\n");
+    writeFileSync(path.join(cwd, "src", "parser.test.ts"), "parse();\n");
+    writeFileSync(path.join(cwd, "src", "ui", "view.spec.tsx"), "view();\n");
+    writeFileSync(path.join(cwd, "README.md"), `# tests last ${stamp}\n`);
+    execGit(`git -C "${cwd}" add src README.md`);
+    execGit(`git -C "${cwd}" commit -q -m "e2e present tests ${stamp}"`);
+    await ensureActiveTask(taskId);
+    await openRightTab("Git");
+    const r = await cliRpc({ cmd: "present_new", task: taskId, range: "main..HEAD", title: "Tests last", tab });
+    expect(r.ok).toBe(true);
+    await waitForReview(r.data.review.id, "Compare never entered review mode");
+  });
+
+  after(async () => {
+    // GitPanel holds both in mounted state, so reset them through the menu.
+    if ((await stored().catch(() => null)) === "1") await viewOption("Sort tests last").catch(() => {});
+    await viewOption("View as Tree").catch(() => {});
+    await clickIn('[data-testid="git-view-commit"]').catch(() => {});
+    if (taskId) await archiveTask(taskId);
+  });
+
+  it("is off by default: test files sit among the rest in plain tree order", async () => {
+    await waitOrder([
+      "dir:src", "dir:src/ui", "file:src/ui/view.spec.tsx", "file:src/parser.test.ts", "file:src/parser.ts",
+      "file:README.md",
+    ], "the review never listed in plain tree order");
+    expect(await browser.execute(() => !!document.querySelector('[data-testid="git-tests-section"]'))).toBe(false);
+    await snap("present-tests-last-off.png");
+  });
+
+  it("moves test files into a 26px Tests section at the end in tree view, with their own folders", async () => {
+    await viewOption("Sort tests last");
+
+    await waitOrder([
+      "dir:src", "file:src/parser.ts", "file:README.md",
+      "section:2",
+      "dir:src", "dir:src/ui", "file:src/ui/view.spec.tsx", "file:src/parser.test.ts",
+    ], "the Tests section never appeared in tree order");
+    expect(await stored()).toBe("1");
+    const h = await browser.execute(() =>
+      document.querySelector('[data-testid="git-tests-section"]')!.getBoundingClientRect().height);
+    expect(h).toBe(26);
+    await snap("present-tests-last-tree.png");
+  });
+
+  it("collapses a folder in the Tests section without collapsing its namesake above", async () => {
+    const clickLastSrc = () => browser.execute(() => {
+      const dirs = document.querySelectorAll<HTMLElement>('[data-testid="compare-dir-row"][data-dir="src"]');
+      dirs[dirs.length - 1].click();
+    });
+
+    await clickLastSrc();
+
+    await waitOrder(["dir:src", "file:src/parser.ts", "file:README.md", "section:2", "dir:src"],
+      "collapsing the Tests section's src did not hide only its children");
+    await clickLastSrc();
+    await waitOrder([
+      "dir:src", "file:src/parser.ts", "file:README.md",
+      "section:2",
+      "dir:src", "dir:src/ui", "file:src/ui/view.spec.tsx", "file:src/parser.test.ts",
+    ], "the Tests section's src never expanded again");
+  });
+
+  it("puts the Tests section after every other file in combined and list views", async () => {
+    const expected = [
+      "file:README.md", "file:src/parser.ts",
+      "section:2",
+      "file:src/parser.test.ts", "file:src/ui/view.spec.tsx",
+    ];
+
+    await viewOption("View as Combined List");
+    await waitOrder(expected, "combined view never split off the Tests section");
+    await snap("present-tests-last-combined.png");
+
+    await viewOption("View as List");
+    await waitOrder(expected, "list view never split off the Tests section");
+    await snap("present-tests-last-list.png");
+
+    await viewOption("View as Tree");
+  });
+
+  it("counts only the test files the filter leaves, and drops the section when none match", async () => {
+    await setInputValue(FILTER, "parser");
+    await waitOrder(["dir:src", "file:src/parser.ts", "section:1", "dir:src", "file:src/parser.test.ts"],
+      "the filtered Tests section never counted one file");
+
+    await setInputValue(FILTER, "README");
+    await waitOrder(["file:README.md"], "a filter with no test files still showed the section");
+
+    await setInputValue(FILTER, "");
+  });
+
+  it("advances Mark as viewed from the last main-section file into the Tests section", async () => {
+    await openMenu('[data-testid="compare-review"]');
+    await clickIn('[data-testid="compare-review-exit"]');
+    await waitForReview("", "Back to branch compare left the panel in review mode");
+    await waitOrder([
+      "dir:src", "file:src/parser.ts", "file:README.md",
+      "section:2",
+      "dir:src", "dir:src/ui", "file:src/ui/view.spec.tsx", "file:src/parser.test.ts",
+    ], "branch compare never listed the Tests section");
+    await clickIn('[data-testid="compare-file-row"][data-path="README.md"]');
+    const visiblePane = () => browser.execute((id) =>
+      [...document.querySelectorAll(`[data-task-id="${id}"] [data-testid="diff-pane"]`)]
+        .some(e => e.getAttribute("data-diff-loaded") === "1" && (e as HTMLElement).offsetParent !== null), taskId);
+    await browser.waitUntil(visiblePane, { timeout: 10_000, timeoutMsg: "README.md's diff never loaded" });
+    const activePath = () => browser.execute((id) => {
+      const s = window.__termic!.useApp.getState();
+      return ((s.tabs[id] ?? []).find((t: any) => t.id === s.activeTab[id]) as any)?.path ?? null;
+    }, taskId);
+    expect(await activePath()).toBe("README.md");
+
+    await browser.execute((id) => {
+      const pane = [...document.querySelectorAll(`[data-task-id="${id}"] [data-testid="diff-pane"]`)]
+        .find(e => (e as HTMLElement).offsetParent !== null)!;
+      const btn = [...pane.querySelectorAll<HTMLElement>("button")].find(b => b.innerText.trim() === "Mark as viewed");
+      if (!btn) throw new Error("no Mark as viewed button in the visible diff");
+      btn.click();
+    }, taskId);
+
+    // With the toggle off README.md is the last file and nothing would advance.
+    await browser.waitUntil(async () => (await activePath()) === "src/ui/view.spec.tsx",
+      { timeout: 10_000, timeoutMsg: "Mark as viewed never advanced into the Tests section" });
+  });
+
+  it("turns off from the menu, dropping the section and storing the choice", async () => {
+    await viewOption("Sort tests last");
+
+    await browser.waitUntil(
+      () => browser.execute(() => !document.querySelector('[data-testid="git-tests-section"]')),
+      { timeout: 10_000, timeoutMsg: "the Tests section stayed after turning the toggle off" },
+    );
+    expect(await stored()).toBe("0");
   });
 });

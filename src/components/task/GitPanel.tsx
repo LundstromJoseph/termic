@@ -47,7 +47,7 @@ import { Tip } from "@/components/ui/Tooltip";
 import { CopyPathItems } from "./CopyPathItems";
 import { HistoryPanel, ScopePicker } from "./HistoryPanel";
 import { ComparePanel } from "./ComparePanel";
-import { fileIconUrl, folderIconUrl } from "@/lib/explorer/iconResolver";
+import { fileIconUrl, folderIconUrl, isTestFile } from "@/lib/explorer/iconResolver";
 import { PrCard, MemberPrRows } from "./PrCard";
 import { usePr } from "@/store/pr";
 
@@ -62,6 +62,7 @@ export type ViewMode = "tree" | "list" | "combined";
 
 const LS_VIEW   = "gitViewMode";
 const LS_HIDE   = "gitHideUntracked";
+const LS_TESTS  = "gitTestsLast";
 const LS_RATIO  = "gitSplitRatio";
 const LS_PUSH   = "gitPushDefault";
 const LS_UCOL   = "gitUnstagedCollapsed";
@@ -100,6 +101,8 @@ export function readView(): ViewMode {
   try { const v = localStorage.getItem(LS_VIEW); if (v === "tree" || v === "list" || v === "combined") return v; } catch {}
   return "tree";
 }
+/** DiffPane reads this too, so Mark-as-viewed advances in the panel's order. */
+export function readTestsLast(): boolean { return readBool(LS_TESTS); }
 function readBool(key: string): boolean {
   try { return localStorage.getItem(key) === "1"; } catch { return false; }
 }
@@ -153,6 +156,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
   const [pinnedRepoDir, setPinnedRepoDir] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => readView());
   const [hideUntracked, setHideUntracked] = useState<boolean>(() => readBool(LS_HIDE));
+  const [testsLast, setTestsLast] = useState<boolean>(() => readTestsLast());
   const [ratio, setRatio] = useState<number>(() => readRatio());
   const [search, setSearch] = useState("");
   const [subject, setSubject] = useState("");
@@ -200,7 +204,8 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
   const [graphAll, setGraphAll] = useState(false);
   const [graphRefs, setGraphRefs] = useState<string[]>([]);
   const [graphFirstParent, setGraphFirstParent] = useState(false);
-  // Collapsed tree folders, keyed `${pane}\0${dirPath}`.
+  // Collapsed tree folders, keyed by FlatRow `collapseKey`: `${pane}\0${dirPath}`,
+  // or `${pane}\0tests\0${dirPath}` in the Tests section.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   // Selected row, keyed `${pane}\0${path}` (a file can sit in both panes
   // when partially staged, so the pane is part of the key). Fork-style:
@@ -253,6 +258,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
   const persist = (key: string, val: string) => { try { localStorage.setItem(key, val); } catch {} };
   const changeViewMode = (v: ViewMode) => { setViewMode(v); persist(LS_VIEW, v); };
   const toggleHide = () => setHideUntracked(h => { const n = !h; persist(LS_HIDE, n ? "1" : "0"); return n; });
+  const toggleTestsLast = () => setTestsLast(v => { const n = !v; persist(LS_TESTS, n ? "1" : "0"); return n; });
   const toggleUnstagedCollapsed = () => setUnstagedCollapsed(c => { const n = !c; persist(LS_UCOL, n ? "1" : "0"); return n; });
   const toggleStagedCollapsed   = () => setStagedCollapsed(c => { const n = !c; persist(LS_SCOL, n ? "1" : "0"); return n; });
 
@@ -305,7 +311,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
   }, [task.id]);
 
   const focusNext = useCallback((pane: "unstaged" | "staged", path: string) => {
-    const list = orderedFiles(pane === "unstaged" ? unstaged : staged, viewMode)
+    const list = orderedFiles(pane === "unstaged" ? unstaged : staged, viewMode, testsLast)
       .map(f => f.path);
     const idx = list.indexOf(path);
     const next = idx >= 0 ? list[idx + 1] : undefined;
@@ -315,7 +321,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
       return;
     }
     closePreviewDiff();
-  }, [unstaged, staged, viewMode, clickable, onOpenDiff, dir, closePreviewDiff]);
+  }, [unstaged, staged, viewMode, testsLast, clickable, onOpenDiff, dir, closePreviewDiff]);
 
   // Keep the sidebar selection in lockstep with the open preview diff. The
   // diff pane can move the preview tab on its own (Mark-as-viewed advances to
@@ -722,6 +728,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
           <DropdownRoot>
             <DropdownTrigger asChild>
               <button
+                data-testid="git-view-options"
                 title={t("gitPanel.viewOptions")}
                 className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--color-fg-dim)] hover:bg-[var(--color-hover)] hover:text-[var(--color-fg)]"
               >
@@ -734,6 +741,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
               <ViewItem label={t("gitPanel.viewList")}          active={viewMode === "list"}     onSelect={() => changeViewMode("list")} />
               <DropdownSeparator />
               <ViewItem label={t("gitPanel.hideUntracked")} active={hideUntracked} onSelect={toggleHide} />
+              <ViewItem label={t("gitPanel.testsLast")} active={testsLast} onSelect={toggleTestsLast} />
             </DropdownMenu>
           </DropdownRoot>
         )}
@@ -766,13 +774,14 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
             repoDir={dir}
             search={search}
             viewMode={viewMode}
+            testsLast={testsLast}
             reloadToken={reloadToken}
             onOpenDiff={(path, sha, title) => onOpenCompareDiff?.(path, sha, title)}
             onOpenFile={onOpenFile}
           />
         ) : (<>
         <Pane
-          title={t("gitPanel.unstaged")} files={unstaged} pane="unstaged" viewMode={viewMode}
+          title={t("gitPanel.unstaged")} files={unstaged} pane="unstaged" viewMode={viewMode} testsLast={testsLast}
           collapsed={collapsed} setCollapsed={setCollapsed}
           paneCollapsed={unstagedCollapsed} onTogglePane={toggleUnstagedCollapsed}
           clickable={clickable} selectedKey={selected} stageGlyph={stageGlyph}
@@ -793,7 +802,7 @@ export function GitPanel({ task, status, refresh, onOpenDiff, onOpenFile, onDoub
           )}
         </div>
         <Pane
-          title={t("gitPanel.staged")} files={staged} pane="staged" viewMode={viewMode}
+          title={t("gitPanel.staged")} files={staged} pane="staged" viewMode={viewMode} testsLast={testsLast}
           collapsed={collapsed} setCollapsed={setCollapsed}
           paneCollapsed={stagedCollapsed} onTogglePane={toggleStagedCollapsed}
           clickable={clickable} selectedKey={selected} stageGlyph={stageGlyph}
@@ -1157,6 +1166,7 @@ interface PaneProps {
   files: GitFile[];
   pane: "unstaged" | "staged";
   viewMode: ViewMode;
+  testsLast: boolean;
   collapsed: Set<string>;
   setCollapsed: React.Dispatch<React.SetStateAction<Set<string>>>;
   /** The whole section is collapsed to its header (no file list). */
@@ -1194,7 +1204,7 @@ interface PaneProps {
 }
 
 function Pane({
-  title, files, pane, viewMode, collapsed, setCollapsed, paneCollapsed, onTogglePane, clickable, selectedKey, stageGlyph,
+  title, files, pane, viewMode, testsLast, collapsed, setCollapsed, paneCollapsed, onTogglePane, clickable, selectedKey, stageGlyph,
   taskId, viewedCount = 0, headerAction, onRowClick, onRowOpenFile, onToggle, onDiscard, rowActionIcon, root, repoDir, truncated, className, style,
 }: PaneProps) {
   const { t } = useTranslation("panels");
@@ -1244,7 +1254,7 @@ function Pane({
             </div>
           ) : (
             <FileList
-              files={files} pane={pane} viewMode={viewMode}
+              files={files} pane={pane} viewMode={viewMode} testsLast={testsLast}
               collapsed={collapsed} setCollapsed={setCollapsed} clickable={clickable}
               selectedKey={selectedKey} stageGlyph={stageGlyph} taskId={taskId}
               onRowClick={onRowClick} onRowOpenFile={onRowOpenFile}
@@ -1261,7 +1271,7 @@ function Pane({
 type FileListProps = Omit<PaneProps, "title" | "headerAction" | "className" | "style" | "paneCollapsed" | "onTogglePane">;
 
 function FileList(props: FileListProps) {
-  const { files, viewMode, collapsed, pane } = props;
+  const { files, viewMode, testsLast, collapsed, pane } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [containerH, setContainerH] = useState(400);
@@ -1276,8 +1286,8 @@ function FileList(props: FileListProps) {
   }, []);
 
   const rows = useMemo(
-    () => flattenRows(files, viewMode, collapsed, pane),
-    [files, viewMode, collapsed, pane],
+    () => flattenRows(files, viewMode, collapsed, pane, testsLast),
+    [files, viewMode, collapsed, pane, testsLast],
   );
 
   const ROW_H = 26;
@@ -1332,20 +1342,36 @@ function collectLeafPaths(node: TreeNode): string[] {
 // ── virtual-scroll flat rows ──
 
 export type FlatRow =
-  | { kind: "file"; file: GitFile; label: string; depth: number }
-  | { kind: "dir"; name: string; dirPath: string; depth: number; leaves: string[]; isCollapsed: boolean }
-  | { kind: "dirhdr"; label: string };
+  | { kind: "file"; key: string; file: GitFile; label: string; depth: number }
+  | { kind: "dir"; key: string; collapseKey: string; name: string; dirPath: string; depth: number; leaves: string[]; isCollapsed: boolean }
+  | { kind: "dirhdr"; key: string; label: string }
+  | { kind: "section"; key: string; count: number };
 
 /** Flatten a file list into rows for the active view mode. Exported because
  *  Compare (GH #208) renders its OWN rows (churn columns, no stage
  *  buttons) but must group and order them exactly like the Commit tab does —
  *  two file lists in the same panel that disagreed about where a folder sits
- *  would read as a bug. `pane` only namespaces the collapsed-folder keys. */
-export function flattenRows(files: GitFile[], viewMode: ViewMode, collapsed: Set<string>, pane: string): FlatRow[] {
+ *  would read as a bug. `pane` namespaces the collapsed-folder keys and the
+ *  row keys. `testsLast` moves test files (`isTestFile`) into a Tests section
+ *  at the end, grouped on their own under a separate namespace, so a folder
+ *  in both sections collapses and keys independently. */
+export function flattenRows(files: GitFile[], viewMode: ViewMode, collapsed: Set<string>, pane: string, testsLast: boolean): FlatRow[] {
+  if (!testsLast) return flattenSection(files, viewMode, collapsed, pane);
+  const main: GitFile[] = [], tests: GitFile[] = [];
+  for (const f of files) (isTestFile(f.path) ? tests : main).push(f);
+  if (tests.length === 0) return flattenSection(main, viewMode, collapsed, pane);
+  return [
+    ...flattenSection(main, viewMode, collapsed, pane),
+    { kind: "section", key: `s:${pane}:tests`, count: tests.length },
+    ...flattenSection(tests, viewMode, collapsed, `${pane}\0tests`),
+  ];
+}
+
+function flattenSection(files: GitFile[], viewMode: ViewMode, collapsed: Set<string>, ns: string): FlatRow[] {
   if (viewMode === "list") {
     return [...files]
       .sort((a, b) => a.path.localeCompare(b.path))
-      .map(f => ({ kind: "file" as const, file: f, label: f.path, depth: 0 }));
+      .map(f => ({ kind: "file" as const, key: `f:${ns}:${f.path}`, file: f, label: f.path, depth: 0 }));
   }
   if (viewMode === "combined") {
     const groups = new Map<string, GitFile[]>();
@@ -1356,9 +1382,9 @@ export function flattenRows(files: GitFile[], viewMode: ViewMode, collapsed: Set
     }
     const rows: FlatRow[] = [];
     for (const d of [...groups.keys()].sort((a, b) => a.localeCompare(b))) {
-      if (d) rows.push({ kind: "dirhdr", label: d });
+      if (d) rows.push({ kind: "dirhdr", key: `h:${ns}:${d}`, label: d });
       for (const f of groups.get(d)!.sort((a, b) => a.path.localeCompare(b.path))) {
-        rows.push({ kind: "file", file: f, label: f.path.split("/").pop() || f.path, depth: d ? 1 : 0 });
+        rows.push({ kind: "file", key: `f:${ns}:${f.path}`, file: f, label: f.path.split("/").pop() || f.path, depth: d ? 1 : 0 });
       }
     }
     return rows;
@@ -1374,11 +1400,12 @@ export function flattenRows(files: GitFile[], viewMode: ViewMode, collapsed: Set
     });
     for (const k of kids) {
       if (k.children.size > 0) {
-        const isCollapsed = collapsed.has(`${pane}\0${k.path}`);
-        rows.push({ kind: "dir", name: k.name, dirPath: k.path, depth, leaves: collectLeafPaths(k), isCollapsed });
+        const collapseKey = `${ns}\0${k.path}`;
+        const isCollapsed = collapsed.has(collapseKey);
+        rows.push({ kind: "dir", key: `d:${collapseKey}`, collapseKey, name: k.name, dirPath: k.path, depth, leaves: collectLeafPaths(k), isCollapsed });
         if (!isCollapsed) walk(k, depth + 1);
       } else if (k.file) {
-        rows.push({ kind: "file", file: k.file, label: k.name, depth });
+        rows.push({ kind: "file", key: `f:${ns}:${k.file.path}`, file: k.file, label: k.name, depth });
       }
     }
   };
@@ -1387,9 +1414,10 @@ export function flattenRows(files: GitFile[], viewMode: ViewMode, collapsed: Set
 }
 
 function renderFlatRow(row: FlatRow, props: FileListProps) {
+  if (row.kind === "section") return <TestsSectionRow key={row.key} count={row.count} />;
   if (row.kind === "dirhdr") {
     return (
-      <div key={`h:${row.label}`} className="truncate px-2.5 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--color-fg-dim)]">
+      <div key={row.key} className="truncate px-2.5 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--color-fg-dim)]">
         {row.label}
       </div>
     );
@@ -1397,9 +1425,8 @@ function renderFlatRow(row: FlatRow, props: FileListProps) {
   if (row.kind === "dir") {
     return (
       <DirRow
-        key={`d:${row.dirPath}`}
+        key={row.key}
         row={row}
-        pane={props.pane}
         setCollapsed={props.setCollapsed}
         onToggle={props.onToggle}
         onDiscard={props.onDiscard}
@@ -1410,12 +1437,27 @@ function renderFlatRow(row: FlatRow, props: FileListProps) {
       />
     );
   }
-  return <FileRow key={`f:${props.pane}:${row.file.path}`} file={row.file} label={row.label} depth={row.depth} {...rowProps(props)} />;
+  return <FileRow key={row.key} file={row.file} label={row.label} depth={row.depth} {...rowProps(props)} />;
 }
 
-function DirRow({ row, pane, setCollapsed, onToggle, onDiscard, rowActionIcon, stageGlyph, root, repoDir }: {
+/** Header of the Tests section ("Sort tests last"). Exactly ROW_H tall: both
+ *  lists virtualize at a fixed 26px per row. */
+export function TestsSectionRow({ count }: { count: number }) {
+  const { t } = useTranslation("panels");
+  return (
+    <div
+      data-testid="git-tests-section"
+      data-count={count}
+      className="flex h-[26px] items-center gap-1.5 border-t border-[var(--color-border-soft)] px-2.5 text-[11px] font-medium uppercase tracking-wider text-[var(--color-fg-dim)]"
+    >
+      {t("gitPanel.testsSection")}
+      <span className="tabular-nums text-[var(--color-fg-faint)]">{count}</span>
+    </div>
+  );
+}
+
+function DirRow({ row, setCollapsed, onToggle, onDiscard, rowActionIcon, stageGlyph, root, repoDir }: {
   row: FlatRow & { kind: "dir" };
-  pane: string;
   setCollapsed: React.Dispatch<React.SetStateAction<Set<string>>>;
   onToggle: (paths: string[]) => void;
   onDiscard: (paths: string[]) => void;
@@ -1425,17 +1467,16 @@ function DirRow({ row, pane, setCollapsed, onToggle, onDiscard, rowActionIcon, s
   repoDir: string;
 }) {
   const { t } = useTranslation("panels");
-  const { name, dirPath, depth, leaves, isCollapsed } = row;
+  const { name, dirPath, depth, leaves, isCollapsed, collapseKey } = row;
   const DirActionIcon = rowActionIcon === "down" ? ArrowDown : ArrowUp;
   const dirLabel = rowActionIcon === "down" ? t("gitPanel.stageFolder") : t("gitPanel.unstageFolder");
   const toggle = useCallback(() => {
-    const key = `${pane}\0${dirPath}`;
     setCollapsed(prev => {
       const n = new Set(prev);
-      if (n.has(key)) n.delete(key); else n.add(key);
+      if (n.has(collapseKey)) n.delete(collapseKey); else n.add(collapseKey);
       return n;
     });
-  }, [pane, dirPath, setCollapsed]);
+  }, [collapseKey, setCollapsed]);
   return (
     <ContextMenuRoot>
       <ContextMenuTrigger asChild>
@@ -1488,38 +1529,11 @@ type TreeNode = { name: string; path: string; file?: GitFile; children: Map<stri
  *  them, so "go to the next file" (focusNext, diff-pane Mark-as-viewed)
  *  follows what the eye sees. Tree view puts folders before files at each
  *  level — a flat path sort would interleave them and make the next file
- *  jump around (GH: diff-pane advance order). */
-export function orderedFiles(files: GitFile[], viewMode: ViewMode): GitFile[] {
-  if (viewMode === "list") {
-    return [...files].sort((a, b) => a.path.localeCompare(b.path));
-  }
-  if (viewMode === "combined") {
-    const groups = new Map<string, GitFile[]>();
-    for (const f of files) {
-      const slash = f.path.lastIndexOf("/");
-      const d = slash === -1 ? "" : f.path.slice(0, slash);
-      (groups.get(d) ?? groups.set(d, []).get(d)!).push(f);
-    }
-    return [...groups.keys()]
-      .sort((a, b) => a.localeCompare(b))
-      .flatMap(d => groups.get(d)!.sort((a, b) => a.path.localeCompare(b.path)));
-  }
-  // Tree: folders-first depth-first, mirroring TreeView's per-level sort.
-  const root = buildTree(files);
-  const out: GitFile[] = [];
-  const walk = (node: TreeNode) => {
-    const kids = [...node.children.values()].sort((a, b) => {
-      const ad = a.children.size > 0 ? 0 : 1;
-      const bd = b.children.size > 0 ? 0 : 1;
-      return ad !== bd ? ad - bd : a.name.localeCompare(b.name);
-    });
-    for (const k of kids) {
-      if (k.children.size > 0) walk(k);
-      else if (k.file) out.push(k.file);
-    }
-  };
-  walk(root);
-  return out;
+ *  jump around (GH: diff-pane advance order). Derived from `flattenRows`
+ *  with nothing collapsed, so it cannot drift from the rows on screen. */
+export function orderedFiles(files: GitFile[], viewMode: ViewMode, testsLast: boolean): GitFile[] {
+  return flattenRows(files, viewMode, new Set(), "", testsLast)
+    .flatMap(r => (r.kind === "file" ? [r.file] : []));
 }
 
 function buildTree(files: GitFile[]): TreeNode {

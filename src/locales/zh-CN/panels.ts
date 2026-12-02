@@ -277,6 +277,8 @@ export default {
     viewCombined: "合并列表视图",
     viewList: "列表视图",
     hideUntracked: "隐藏未跟踪的文件",
+    testsLast: "测试文件排在最后",
+    testsSection: "测试",
     unstaged: "未暂存",
     staged: "已暂存",
     stageAll: "全部暂存",

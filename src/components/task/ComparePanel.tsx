@@ -64,7 +64,7 @@ import {
 } from "@/components/ui/ContextMenu";
 import { CopyPathItems } from "./CopyPathItems";
 import { fileIconUrl, folderIconUrl } from "@/lib/explorer/iconResolver";
-import { flattenRows, type FlatRow, type ViewMode } from "./GitPanel";
+import { flattenRows, TestsSectionRow, type FlatRow, type ViewMode } from "./GitPanel";
 import { SC, COL, INK, LBL } from "@/lib/gitStatus";
 import { kbd } from "@/lib/platform";
 import { i18n } from "@/lib/i18n";
@@ -102,7 +102,7 @@ function Churn({ added, removed }: { added?: number; removed?: number }) {
   );
 }
 
-export function ComparePanel({ task, repoDir, search, viewMode, reloadToken, onOpenDiff, onOpenFile }: {
+export function ComparePanel({ task, repoDir, search, viewMode, testsLast, reloadToken, onOpenDiff, onOpenFile }: {
   task: Task;
   /** Which repo of a multi-repo task to compare. Owned by GitPanel's pills so
    *  the two views cannot disagree about which repo you are looking at. */
@@ -112,6 +112,8 @@ export function ComparePanel({ task, repoDir, search, viewMode, reloadToken, onO
   /** GitPanel's stored view mode. Shared so a folder sits in the same place in
    *  both lists; two file lists in one panel that disagreed would read as a bug. */
   viewMode: ViewMode;
+  /** GitPanel's "Sort tests last" toggle, shared for the same reason. */
+  testsLast: boolean;
   /** Bumped by the panel header's refresh, an agent settling, and the git
    *  tick a commit fires — the same signals the Changes view rides. */
   reloadToken: number;
@@ -248,8 +250,8 @@ export function ComparePanel({ task, repoDir, search, viewMode, reloadToken, onO
   }, [view.cmp, search]);
 
   const rows = useMemo(
-    () => flattenRows(files, viewMode, collapsed, "compare"),
-    [files, viewMode, collapsed],
+    () => flattenRows(files, viewMode, collapsed, "compare", testsLast),
+    [files, viewMode, collapsed, testsLast],
   );
 
   // Viewed progress over the FILTERED list, so the fraction always describes
@@ -480,7 +482,7 @@ export function ComparePanel({ task, repoDir, search, viewMode, reloadToken, onO
         {startIdx > 0 && <div style={{ height: startIdx * ROW_H }} aria-hidden />}
         {rows.slice(startIdx, endIdx + 1).map(row => (
           <Row
-            key={row.kind === "file" ? `f:${row.file.path}` : row.kind === "dir" ? `d:${row.dirPath}` : `h:${row.label}`}
+            key={row.key}
             row={row}
             taskId={task.id}
             root={task.path}
@@ -807,6 +809,7 @@ function Row({ row, taskId, root, repoDir, threads, upstream, selected, onOpen, 
   onOpenWholeFile: (path: string) => void;
   setCollapsed: React.Dispatch<React.SetStateAction<Set<string>>>;
 }) {
+  if (row.kind === "section") return <TestsSectionRow count={row.count} />;
   if (row.kind === "dirhdr") {
     return (
       <div className="truncate px-2.5 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--color-fg-dim)]">
@@ -833,11 +836,10 @@ function DirRow({ row, setCollapsed }: {
   row: FlatRow & { kind: "dir" };
   setCollapsed: React.Dispatch<React.SetStateAction<Set<string>>>;
 }) {
-  const { name, dirPath, depth, isCollapsed } = row;
+  const { name, dirPath, depth, isCollapsed, collapseKey } = row;
   const toggle = () => setCollapsed(prev => {
-    const key = `compare\0${dirPath}`;
     const n = new Set(prev);
-    if (n.has(key)) n.delete(key); else n.add(key);
+    if (n.has(collapseKey)) n.delete(collapseKey); else n.add(collapseKey);
     return n;
   });
   return (

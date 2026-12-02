@@ -2052,6 +2052,22 @@ is active rather than replacing it, so a search under All searches every ref.
 The sub-tab row keeps only what belongs to the active view: the view-mode menu
 for Commit and Compare, the ref picker for History.
 
+The view-mode menu's **Sort tests last** (localStorage `gitTestsLast`, off by
+default) moves test files into a "Tests" section at the end of every list it
+governs: Commit's two panes and Compare, branch and review mode alike. A test
+file is one whose icon is a catppuccin `*-test` icon (`isTestFile` in
+`src/lib/explorer/iconResolver.ts`), so JS/TS `.test`/`.spec`/`.cy` files,
+their snapshots, and Lua/Luau specs. Go `_test.go`, Python `test_*.py`, Rust
+`tests/` and this repo's own `*.e2e.ts` are deliberately not tests: the icon is
+the one definition. Each section is grouped by the active view mode on its own.
+In tree view that means a second tree, so a folder can appear in both sections;
+its copies collapse independently (the Tests copy's key is
+`${pane}\0tests\0${dirPath}`), and in Commit a folder row's stage/discard acts
+on that section's files only. The header row is exactly 26px, the virtual
+scroll's fixed row height. `orderedFiles` is derived from `flattenRows`, so the
+post-stage advance and the diff pane's Mark-as-viewed walk the Tests section
+last too.
+
 History's picker has two independent axes. WHICH refs to walk (Auto = the
 checked-out branch, All = every ref, or any number of named ones) and HOW MUCH
 of the topology: **First parent only** collapses a merged side branch into the
@@ -2618,7 +2634,7 @@ While an editor is open, each queued comment keeps the actual selection it was m
 
 `termic present new A..B` (see [ipc.md](ipc.md)) puts a commit range in front of the user as a review, and `termic present update` moves it to its next iteration. The webview side is a mirror (`src/store/reviews.ts`) plus four readers.
 
-- **Compare review mode.** While `useReviews.shown[taskId]` names one of the task's reviews, ComparePanel lists that review's latest iteration, or the From/To bar's view (`task_review_range`, fetched once per iteration and view and never on `reloadToken`: an iteration's range never changes) instead of the branch compare. The bar shows the title (or "Review r1"), `base_ref → head_ref` with the 7-char shas in title attributes, a "Iteration N" tag from iteration 2 on, and "by {author}". Its picker lists the task's reviews and "Back to branch compare"; outside review mode the base picker carries the same reviews as a group. The bar prefixes rows with the review's own `dir_name`, whatever GitPanel's repo pill says. Rows reuse `flattenRows`, carry the file's count of threads drawn in its diff in place of the draft-comment count (resolved and outdated threads leave it, so a fully resolved file shows none), and show no viewed controls (range rows have no fingerprint). The branch compare's state stays mounted underneath, so going back shows the previous list at once, but only when branch compare had loaded before review mode was entered. A reveal usually mounts ComparePanel straight into review mode, and then going back starts at "Comparing…". A failed range read is retried the next time the review is shown.
+- **Compare review mode.** While `useReviews.shown[taskId]` names one of the task's reviews, ComparePanel lists that review's latest iteration, or the From/To bar's view (`task_review_range`, fetched once per iteration and view and never on `reloadToken`: an iteration's range never changes) instead of the branch compare. The bar shows the title (or "Review r1"), `base_ref → head_ref` with the 7-char shas in title attributes, a "Iteration N" tag from iteration 2 on, and "by {author}". Its picker lists the task's reviews and "Back to branch compare"; outside review mode the base picker carries the same reviews as a group. The bar prefixes rows with the review's own `dir_name`, whatever GitPanel's repo pill says. Rows reuse `flattenRows`, including the Tests section, carry the file's count of threads drawn in its diff in place of the draft-comment count (resolved and outdated threads leave it, so a fully resolved file shows none), and show no viewed controls (range rows have no fingerprint). The branch compare's state stays mounted underneath, so going back shows the previous list at once, but only when branch compare had loaded before review mode was entered. A reveal usually mounts ComparePanel straight into review mode, and then going back starts at "Comparing…". A failed range read is retried the next time the review is shown.
 
 - **Delete.** A trash button at the end of the review bar deletes the shown review after a destructive confirm ("Delete {title}?"; there is no undo). It calls `review_delete`, then `dropReview` (`lib/reviewsCli.ts`), the same path an agent's `present delete` push takes: the review leaves the store and the picker, Compare goes back to branch compare, the drafts written for it are dropped and its `review:<id>` diff tabs close, as a deleted file's tabs do. A failure toasts and keeps the review.
 
