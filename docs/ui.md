@@ -2064,7 +2064,9 @@ In tree view that means a second tree, so a folder can appear in both sections;
 its copies collapse independently (the Tests copy's key is
 `${pane}\0tests\0${dirPath}`), and in Commit a folder row's stage/discard acts
 on that section's files only. The header row is exactly 26px, the virtual
-scroll's fixed row height. `orderedFiles` is derived from `flattenRows`, so the
+scroll's fixed row height. It carries a flask icon and a normal-case "Tests"
+label in the full foreground, so it reads apart from combined view's uppercase
+dim folder headers (a `tests/` folder renders as one). `orderedFiles` is derived from `flattenRows`, so the
 post-stage advance and the diff pane's Mark-as-viewed walk the Tests section
 last too.
 

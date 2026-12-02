@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation, Trans } from "react-i18next";
 import {
-  ChevronRight, ChevronDown, ArrowDown, ArrowUp, List, ListTree, Rows3, Check, Eye, Search, Trash2, MessageSquare, Loader2, GitBranch, GitMerge, RotateCw, FileText,
+  ChevronRight, ChevronDown, ArrowDown, ArrowUp, List, ListTree, Rows3, Check, Eye, Search, Trash2, MessageSquare, Loader2, GitBranch, GitMerge, RotateCw, FileText, FlaskConical,
 } from "lucide-react";
 import type { Task, GitStatus, GitRepo, GitFile, UpdateMode, UpdateInfo } from "@/lib/types";
 import { taskStage, taskUnstage, taskCommit, taskDiscard, taskGitBranches, taskGitCheckout, taskGitUpdate, taskGitUpdateAll, taskGitUpdateInfo, taskGitPush } from "@/lib/ipc";
@@ -1448,10 +1448,11 @@ export function TestsSectionRow({ count }: { count: number }) {
     <div
       data-testid="git-tests-section"
       data-count={count}
-      className="flex h-[26px] items-center gap-1.5 border-t border-[var(--color-border-soft)] px-2.5 text-[11px] font-medium uppercase tracking-wider text-[var(--color-fg-dim)]"
+      className="flex h-[26px] items-center gap-1.5 border-t border-[var(--color-border-soft)] px-2.5 text-[12px] font-semibold text-[var(--color-fg)]"
     >
+      <FlaskConical size={13} className="shrink-0 text-[var(--color-fg-dim)]" />
       {t("gitPanel.testsSection")}
-      <span className="tabular-nums text-[var(--color-fg-faint)]">{count}</span>
+      <span className="font-normal tabular-nums text-[var(--color-fg-faint)]">{count}</span>
     </div>
   );
 }

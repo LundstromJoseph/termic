@@ -111,7 +111,7 @@ describe("flattenRows", () => {
     expect(shape(rows)).toEqual(["section:2", "file:src/a.test.ts@0", "file:src/b.spec.tsx@0"]);
   });
 
-  it("in tree mode, a folder present in both sections gets a different key and collapseKey in each", () => {
+  it("in tree mode, a folder present in both sections gets its own key, collapseKey and leaves in each", () => {
     // Act
     const [main, tests] = dirRows(flattenRows(FILES, "tree", new Set(), "p", true), "src");
 
@@ -119,6 +119,8 @@ describe("flattenRows", () => {
     expect(main.collapseKey).toBe("p\0src");
     expect(tests.collapseKey).toBe("p\0tests\0src");
     expect(main.key).not.toBe(tests.key);
+    expect([...main.leaves].sort()).toEqual(["src/parser.ts", "src/ui/view.tsx"]);
+    expect([...tests.leaves].sort()).toEqual(["src/parser.test.ts", "src/ui/view.spec.tsx"]);
   });
 
   it("collapsing the Tests section's folder hides only that section's children", () => {
